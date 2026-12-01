@@ -59,3 +59,75 @@ def create_process(pid: int, name: str, arrival: int, burst: int, priority: int)
         remaining=burst,
         priority=priority,
     )
+
+
+def load_processes(path: str) -> list:
+    """
+    Load a workload from a CSV file.
+
+    Required header: pid,name,arrival,burst,priority
+    Returns a list of Process objects with state=NEW.
+    Raises ValueError for missing/malformed data.
+
+    Lecture concept: Batch job submission and PCB initialisation.
+    """
+    required_header = {"pid", "name", "arrival", "burst", "priority"}
+    processes = []
+    seen_pids: set = set()
+
+    try:
+        with open(path, newline="") as fh:
+            reader = csv.DictReader(fh)
+            # Validate header
+            if reader.fieldnames is None:
+                raise ValueError("CSV file is empty or missing a header row")
+            actual_fields = {f.strip().lower() for f in reader.fieldnames}
+            missing = required_header - actual_fields
+            if missing:
+                raise ValueError(f"CSV missing required columns: {missing}")
+
+            for row_num, row in enumerate(reader, start=2):
+                try:
+                    pid = int(row["pid"].strip())
+                    name = row["name"].strip()
+                    arrival = int(row["arrival"].strip())
+                    burst = int(row["burst"].strip())
+                    priority = int(row["priority"].strip())
+                except (KeyError, ValueError) as exc:
+                    raise ValueError(f"Row {row_num} is malformed: {exc}") from exc
+
+                if pid in seen_pids:
+                    raise ValueError(f"Duplicate PID {pid} at row {row_num}")
+                seen_pids.add(pid)
+
+                processes.append(create_process(pid, name, arrival, burst, priority))
+    except FileNotFoundError:
+        raise ValueError(f"Workload file not found: {path}")
+
+    return processes
+
+
+def format_process_table(processes: list) -> str:
+    """
+    Return a formatted string table of the current process list.
+
+    Lecture concept: Process table / PCB display.
+    """
+    if not processes:
+        return "No processes loaded."
+
+    header = f"{'PID':>5}  {'NAME':<12}  {'STATE':<11}  {'ARR':>4}  {'BURST':>5}  {'REM':>4}  {'PRI':>4}  {'FIN':>5}"
+    sep = "-" * len(header)
+    rows = [header, sep]
+    for p in processes:
+        fin = str(p.finish) if p.finish is not None else "-"
+        rows.append(
+            f"{p.pid:>5}  {p.name:<12}  {p.state:<11}  {p.arrival:>4}  {p.burst:>5}  "
+            f"{p.remaining:>4}  {p.priority:>4}  {fin:>5}"
+        )
+    return "\n".join(rows)
+
+
+def clone_processes(processes: list) -> list:
+    """Return a deep copy of the process list (for scheduling without mutating the original)."""
+    return [copy.copy(p) for p in processes]
