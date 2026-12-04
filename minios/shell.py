@@ -20,6 +20,8 @@ from minios.pcb import (
     Process, create_process, load_processes, format_process_table, clone_processes
 )
 from minios.scheduler import run_scheduler, format_scheduler_result
+import minios.banker as _banker
+import minios.sync_lab as _sync
 
 
 HELP_TEXT = """
@@ -36,6 +38,16 @@ Scheduling
   sched <algo> [quantum]           Run scheduler (fcfs|sjf|srtf|rr|priority)
                                    'rr' requires a quantum integer
 
+Synchronization
+  sync <problem> [threads] [secs]  Run threading demo
+       bounded   — bounded buffer (producer/consumer)
+       race      — race condition demo
+       dining    — dining philosophers
+
+Banker's algorithm
+  bankers <file>                   Load state file and show safety sequence
+  request <pid> <r1> [r2 ...]      Request resources for a process
+
 Other
   help                             Show this help
   exit                             Exit MiniOS
@@ -49,6 +61,7 @@ class Shell:
         self.seed = seed
         self._processes: list[Process] = []
         self._next_pid: int = 1          # auto-assigned PID for spawn
+        self._banker_state = None        # loaded Banker state
 
     # ── Public interface ─────────────────────────────────────────────────
 
@@ -90,6 +103,9 @@ class Shell:
             "kill":      self._cmd_kill,
             "reset":     self._cmd_reset,
             "sched":     self._cmd_sched,
+            "sync":      self._cmd_sync,
+            "bankers":   self._cmd_bankers,
+            "request":   self._cmd_request,
         }
 
         if cmd not in handlers:
@@ -114,6 +130,7 @@ class Shell:
     def _cmd_reset(self, args):
         self._processes = []
         self._next_pid = 1
+        self._banker_state = None
         print("State reset.")
 
     def _cmd_load(self, args):
@@ -195,3 +212,61 @@ class Shell:
             print("ERR 2: " + str(exc))
             return
         print(format_scheduler_result(result))
+
+    def _cmd_sync(self, args):
+        # Lecture 8: Process synchronization primitives demo dispatch.
+        if not args:
+            print("ERR 2: Usage: sync <bounded|race|dining> [threads] [seconds]")
+            return
+        problem = args[0].lower()
+        threads = int(args[1]) if len(args) > 1 else None
+        seconds = float(args[2]) if len(args) > 2 else None
+        try:
+            if problem == "bounded":
+                _sync.run_bounded_buffer(thread_count=threads or 2, duration=seconds or 3.0)
+            elif problem == "race":
+                _sync.run_race_demo(increments=1_000_000)
+            elif problem == "dining":
+                _sync.run_dining_philosophers(count=threads or 5, duration=seconds or 5.0)
+            else:
+                print(f"ERR 2: Unknown sync problem '{problem}'. Choose: bounded, race, dining")
+        except Exception as exc:
+            print(f"ERR 4: sync error: {exc}")
+
+    def _cmd_bankers(self, args):
+        # Lecture 10: Deadlock avoidance and safety verification.
+        if len(args) != 1:
+            print("ERR 2: Usage: bankers <file>")
+            return
+        try:
+            state = _banker.parse_banker_file(args[0])
+            is_safe, sequence = _banker.safety_check(state)
+            _banker.print_banker_state(state)
+            if is_safe:
+                seq_str = " -> ".join(f"P{pid}" for pid in sequence)
+                print(f"SAFE sequence: {seq_str}")
+            else:
+                print("UNSAFE: no safe sequence exists")
+            self._banker_state = state
+        except ValueError as exc:
+            print(f"ERR 1: {exc}")
+
+    def _cmd_request(self, args):
+        # Lecture 10: Resource-request algorithm and safe state check.
+        if len(args) < 2:
+            print("ERR 2: Usage: request <pid> <r1> [r2 ...]")
+            return
+        if self._banker_state is None:
+            print("ERR 5: No Banker state loaded. Use 'bankers <file>' first.")
+            return
+        try:
+            pid = int(args[0])
+            request = [int(x) for x in args[1:]]
+        except ValueError:
+            print("ERR 2: pid and resource amounts must be integers")
+            return
+        try:
+            decision = _banker.request_resources(self._banker_state, pid, request)
+            print(decision)
+        except ValueError as exc:
+            print(f"ERR 4: {exc}")
