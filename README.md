@@ -36,3 +36,10 @@ These commands become fully usable as the implementation lands. Do not claim inc
 
 ## Course constraints
 See `AGENTS.md` and the original project brief. In particular, scheduling is tick-driven, synchronization uses real threads, and all team members must be able to explain the code.
+
+## Synchronization and Deadlock Commands (M2/M3)
+- `sync bounded [threads] [seconds]` — Producer-consumer bounded buffer (capacity 5, mutex + 2 semaphores)
+- `sync race` — Unlocked vs. mutex-locked shared counter race demonstration
+- `sync dining [threads] [seconds]` — Deadlock-free dining philosophers
+- `bankers workloads/bankers.txt` — Compute Need matrix and find a safe sequence
+- `request <pid> <r1> <r2> ...` — Evaluate resource request without mutating state on denial
