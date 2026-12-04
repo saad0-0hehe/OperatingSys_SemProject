@@ -228,7 +228,87 @@ def safety_check(state: BankerState) -> tuple:
     return is_safe, safe_sequence if is_safe else []
 
 
-def request_resources(state, pid, request):
-    return 'GRANTED'
-def print_banker_state(state):
-    pass
+# ──────────────────────────────────────────────
+# Resource request
+# ──────────────────────────────────────────────
+
+def request_resources(state: BankerState, pid: int, request: list) -> str:
+    """
+    Evaluate a resource request for the given process.
+
+    Lecture concept: Resource request algorithm in Banker's (Lecture 10).
+
+    Checks in order:
+      1. Request does not exceed Need.
+      2. Request does not exceed Available.
+      3. Resulting state is safe.
+
+    State is NOT mutated if the request is denied.
+    Returns one of the four exact decision strings from the course brief.
+    """
+    if pid not in state.pids:
+        raise ValueError(f"Unknown PID {pid}")
+
+    idx = state.pids.index(pid)
+    r = state.num_resources
+
+    if len(request) != r:
+        raise ValueError(f"Request has {len(request)} values, expected {r}")
+    if any(x < 0 for x in request):
+        raise ValueError("Request contains negative values")
+
+    # 1. Check request <= Need
+    if any(request[j] > state.need[idx][j] for j in range(r)):
+        return "DENIED (exceeds need)"
+
+    # 2. Check request <= Available
+    if any(request[j] > state.available[j] for j in range(r)):
+        return "DENIED (insufficient available)"
+
+    # 3. Tentatively allocate and run safety check
+    new_available  = [state.available[j] - request[j] for j in range(r)]
+    new_allocation = [list(row) for row in state.allocation]
+    new_allocation[idx] = [state.allocation[idx][j] + request[j] for j in range(r)]
+    new_need       = [list(row) for row in state.need]
+    new_need[idx]  = [state.need[idx][j] - request[j] for j in range(r)]
+
+    trial_state = BankerState(
+        num_processes=state.num_processes,
+        num_resources=state.num_resources,
+        pids=list(state.pids),
+        available=new_available,
+        allocation=new_allocation,
+        max_demand=state.max_demand,
+        need=new_need,
+    )
+    is_safe, _ = safety_check(trial_state)
+    if not is_safe:
+        return "DENIED (unsafe state)"
+
+    # Grant — mutate the real state
+    for j in range(r):
+        state.available[j]       -= request[j]
+        state.allocation[idx][j] += request[j]
+        state.need[idx][j]       -= request[j]
+
+    return "GRANTED"
+
+
+# ──────────────────────────────────────────────
+# Display helper
+# ──────────────────────────────────────────────
+
+def print_banker_state(state: BankerState) -> None:
+    """Print Available, Allocation, Max, and Need matrices."""
+    r = state.num_resources
+    res_hdr = "  ".join(f"R{j}" for j in range(r))
+
+    print(f"\nAvailable: {state.available}")
+    print(f"\n{'':8} {'Allocation':>{4*r}}  {'Max':>{4*r}}  {'Need':>{4*r}}")
+    print(f"{'Process':8} {res_hdr}   {res_hdr}   {res_hdr}")
+    for i, pid in enumerate(state.pids):
+        alloc = "  ".join(f"{state.allocation[i][j]}" for j in range(r))
+        mx    = "  ".join(f"{state.max_demand[i][j]}" for j in range(r))
+        need  = "  ".join(f"{state.need[i][j]}" for j in range(r))
+        print(f"P{pid:<7} {alloc}   {mx}   {need}")
+    print()
