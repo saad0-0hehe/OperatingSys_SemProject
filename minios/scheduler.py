@@ -231,11 +231,219 @@ def _run_sjf(procs: list, quantum) -> SchedulerResult:
     return _compute_result(gantt, procs, busy_ticks)
 
 
-def _run_srtf(procs, quantum):
-    raise NotImplementedError('SRTF not implemented yet')
-def _run_rr(procs, quantum):
-    raise NotImplementedError('RR not implemented yet')
-def _run_priority(procs, quantum):
-    raise NotImplementedError('Priority not implemented yet')
-def format_scheduler_result(result):
-    return ''
+# ──────────────────────────────────────────────
+# SRTF (preemptive SJF)
+# ──────────────────────────────────────────────
+
+def _run_srtf(procs: list, quantum) -> SchedulerResult:
+    """
+    Shortest Remaining Time First — preemptive version of SJF.
+    Lecture concept: SRTF / preemptive SJF scheduling (Lecture 5).
+
+    Advances tick-by-tick, always running the process with the smallest
+    remaining time. Tie-break: smaller arrival, then lower PID.
+    """
+    remaining_procs = list(procs)
+    tick = 0
+    gantt: list[GanttSegment] = []
+    busy_ticks = 0
+    done: list[Process] = []
+
+    max_tick = sum(p.burst for p in procs) + max(p.arrival for p in procs) + 1
+    current: Optional[Process] = None
+
+    while len(done) < len(procs) and tick <= max_tick:
+        arrived = [p for p in remaining_procs if p.arrival <= tick]
+
+        if not arrived:
+            # Idle tick
+            if gantt and gantt[-1].label == "IDLE":
+                gantt[-1].end = tick + 1
+            else:
+                gantt.append(GanttSegment(tick, "IDLE", tick + 1))
+            tick += 1
+            continue
+
+        # Pick process with smallest remaining time; tie-break arrival, pid
+        chosen = min(arrived, key=lambda p: (p.remaining, p.arrival, p.pid))
+
+        if chosen.first_run is None:
+            chosen.first_run = tick
+        chosen.state = "RUNNING"
+
+        # Extend or start Gantt segment
+        if gantt and gantt[-1].label == str(chosen.pid):
+            gantt[-1].end = tick + 1
+        else:
+            gantt.append(GanttSegment(tick, str(chosen.pid), tick + 1))
+
+        chosen.remaining -= 1
+        busy_ticks += 1
+        tick += 1
+
+        if chosen.remaining == 0:
+            chosen.finish = tick
+            chosen.state = "TERMINATED"
+            remaining_procs.remove(chosen)
+            done.append(chosen)
+
+    return _compute_result(gantt, procs, busy_ticks)
+
+
+# ──────────────────────────────────────────────
+# Round Robin
+# ──────────────────────────────────────────────
+
+def _run_rr(procs: list, quantum: int) -> SchedulerResult:
+    """
+    Round Robin preemptive scheduling with configurable time quantum.
+
+    Lecture concept: Round Robin scheduling (Lecture 6).
+
+    Tie-break and boundary rule:
+    - At a quantum boundary, newly arriving processes enter the ready queue
+      BEFORE the pre-empted process is re-enqueued.
+    - Arrival tie: lower PID first.
+    """
+    # Sort by arrival for initial ordering; use a list as the ready queue
+    not_arrived = sorted(procs, key=_tiebreak_key)
+    ready_queue: list[Process] = []
+    tick = 0
+    gantt: list[GanttSegment] = []
+    busy_ticks = 0
+    done_count = 0
+    total = len(procs)
+
+    def enqueue_arrivals(current_tick: int, exclude=None):
+        """Add all processes that have arrived by current_tick to the ready queue."""
+        arrived = []
+        for p in list(not_arrived):
+            if p.arrival <= current_tick:
+                arrived.append(p)
+        # Sort by arrival then PID for consistent ordering
+        arrived.sort(key=_tiebreak_key)
+        for p in arrived:
+            if p is not exclude:
+                not_arrived.remove(p)
+                p.state = "READY"
+                ready_queue.append(p)
+            else:
+                not_arrived.remove(p)
+
+    # Enqueue any processes arriving at tick 0
+    enqueue_arrivals(0)
+
+    while done_count < total:
+        if not ready_queue:
+            # CPU idle — advance to next arrival
+            if not not_arrived:
+                break
+            next_arrival = min(p.arrival for p in not_arrived)
+            gantt.append(GanttSegment(tick, "IDLE", next_arrival))
+            tick = next_arrival
+            enqueue_arrivals(tick)
+            continue
+
+        p = ready_queue.pop(0)
+        if p.first_run is None:
+            p.first_run = tick
+
+        run_ticks = min(quantum, p.remaining)
+        end_tick = tick + run_ticks
+        gantt.append(GanttSegment(tick, str(p.pid), end_tick))
+        busy_ticks += run_ticks
+        p.remaining -= run_ticks
+        tick = end_tick
+
+        # Enqueue newly arrived processes BEFORE re-enqueuing the preempted process
+        enqueue_arrivals(tick, exclude=None)
+
+        if p.remaining == 0:
+            p.finish = tick
+            p.state = "TERMINATED"
+            done_count += 1
+        else:
+            p.state = "READY"
+            ready_queue.append(p)
+
+    return _compute_result(gantt, procs, busy_ticks)
+
+
+# ──────────────────────────────────────────────
+# Priority (non-preemptive)
+# ──────────────────────────────────────────────
+
+def _run_priority(procs: list, quantum) -> SchedulerResult:
+    """
+    Non-preemptive Priority scheduling.
+    Lecture concept: Priority scheduling (Lecture 5).
+
+    Lower numeric priority value = higher priority.
+    Tie-break: lower priority number first; then arrival; then PID.
+    """
+    remaining_procs = list(procs)
+    tick = 0
+    gantt: list[GanttSegment] = []
+    busy_ticks = 0
+
+    while remaining_procs:
+        available = [p for p in remaining_procs if p.arrival <= tick]
+        if not available:
+            next_arrival = min(p.arrival for p in remaining_procs)
+            gantt.append(GanttSegment(tick, "IDLE", next_arrival))
+            tick = next_arrival
+            continue
+
+        # Pick highest priority (lowest numeric value); tie-break by arrival then PID
+        chosen = min(available, key=lambda p: (p.priority, p.arrival, p.pid))
+        remaining_procs.remove(chosen)
+
+        chosen.first_run = tick
+        chosen.state = "RUNNING"
+        end = tick + chosen.burst
+        gantt.append(GanttSegment(tick, str(chosen.pid), end))
+        busy_ticks += chosen.burst
+        tick = end
+        chosen.finish = tick
+        chosen.remaining = 0
+        chosen.state = "TERMINATED"
+
+    return _compute_result(gantt, procs, busy_ticks)
+
+
+# ──────────────────────────────────────────────
+# Output formatting
+# ──────────────────────────────────────────────
+
+def format_scheduler_result(result: SchedulerResult) -> str:
+    """
+    Format a SchedulerResult into the exact output required by the course brief.
+    Lecture concept: CPU scheduling evaluation and Gantt chart representation (Lecture 5).
+
+    Gantt line:   GANTT: [0-P1-5] [5-P2-8] ...
+    Metrics table: PID  CT  TAT  WT  RT per row
+    Summary line:  AVG_WT=... AVG_TAT=... AVG_RT=... CPU_UTIL=...% THROUGHPUT=... SWITCHES=N
+    """
+    # Gantt line
+    gantt_parts = []
+    for seg in result.gantt:
+        label = "IDLE" if seg.label == "IDLE" else f"P{seg.label}"
+        gantt_parts.append(f"[{seg.start}-{label}-{seg.end}]")
+    gantt_line = "GANTT: " + " ".join(gantt_parts)
+
+    # Metrics table
+    header = f"{'PID':>5}  {'CT':>5}  {'TAT':>5}  {'WT':>5}  {'RT':>5}"
+    sep = "-" * len(header)
+    rows = [header, sep]
+    for m in result.metrics:
+        rows.append(f"{m.pid:>5}  {m.ct:>5}  {m.tat:>5}  {m.wt:>5}  {m.rt:>5}")
+    table = "\n".join(rows)
+
+    # Summary line
+    summary = (
+        f"AVG_WT={result.avg_wt:.2f}  AVG_TAT={result.avg_tat:.2f}  "
+        f"AVG_RT={result.avg_rt:.2f}  CPU_UTIL={result.cpu_util:.2f}%  "
+        f"THROUGHPUT={result.throughput:.2f}  SWITCHES={result.switches}"
+    )
+
+    return "\n".join([gantt_line, table, summary])
