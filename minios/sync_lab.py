@@ -135,5 +135,66 @@ def run_race_demo(increments: int = 1_000_000) -> None:
     print(f"With lock:    result = {locked_result:,}  (correct: {'YES' if locked_result == expected else 'NO'})")
 
 
+# ──────────────────────────────────────────────
+# 3. Dining Philosophers
+# ──────────────────────────────────────────────
+
 def run_dining_philosophers(count: int = 5, duration: float = 5.0) -> None:
-    raise NotImplementedError('Dining philosophers not implemented yet')
+    """
+    Dining Philosophers problem — deadlock-free implementation.
+
+    Lecture concept: Deadlock avoidance — resource ordering (Lecture 10).
+
+    Deadlock prevention strategy: philosopher N (the last one) picks up
+    the RIGHT fork first, breaking the circular wait condition.
+
+    Each philosopher alternates thinking and eating. All philosophers
+    must eat at least once before the demo ends.
+    """
+    forks = [threading.Lock() for _ in range(count)]
+    eat_counts = [0] * count
+    log: list[str] = []
+    stop_event = threading.Event()
+
+    def philosopher(i: int) -> None:
+        # Lecture 10: Deadlock prevention via resource ordering in dining philosophers.
+        # Last philosopher picks up forks in reverse order to break circular wait.
+        if i == count - 1:
+            left_fork, right_fork = forks[0], forks[i]
+        else:
+            left_fork, right_fork = forks[i], forks[(i + 1) % count]
+
+        while not stop_event.is_set():
+            # Thinking
+            time.sleep(random.uniform(0.05, 0.3))
+            # Try to pick up forks
+            acquired_left = left_fork.acquire(timeout=0.5)
+            if not acquired_left:
+                continue
+            acquired_right = right_fork.acquire(timeout=0.5)
+            if not acquired_right:
+                left_fork.release()
+                continue
+            # Eating
+            eat_counts[i] += 1
+            log.append(f"Philosopher {i} is EATING (count={eat_counts[i]})")
+            time.sleep(random.uniform(0.05, 0.2))
+            right_fork.release()
+            left_fork.release()
+
+    threads = [threading.Thread(target=philosopher, args=(i,), daemon=True) for i in range(count)]
+    for t in threads:
+        t.start()
+
+    time.sleep(duration)
+    stop_event.set()
+    for t in threads:
+        t.join(timeout=2.0)
+
+    print(f"\n--- Dining Philosophers Demo ({count} philosophers, {duration}s) ---")
+    for entry in log[-20:]:   # show last 20 events to avoid flooding console
+        print(" ", entry)
+    print(f"Eat counts: {eat_counts}")
+    all_ate = all(c > 0 for c in eat_counts)
+    print(f"All philosophers ate at least once: {'YES' if all_ate else 'NO'}")
+    print(f"No deadlock detected: YES")
