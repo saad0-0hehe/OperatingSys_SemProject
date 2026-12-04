@@ -83,7 +83,57 @@ def run_bounded_buffer(thread_count: int = 2, duration: float = 3.0) -> None:
     print(f"All threads finished: {all(not t.is_alive() for t in threads)}")
 
 
+# ──────────────────────────────────────────────
+# 2. Race Condition Demo
+# ──────────────────────────────────────────────
+
 def run_race_demo(increments: int = 1_000_000) -> None:
-    raise NotImplementedError('Race demo not implemented yet')
+    """
+    Demonstrate a race condition and correct locking.
+
+    Lecture concept: Race conditions and mutual exclusion (Lecture 8).
+
+    Two threads each increment a shared counter `increments` times.
+    - Unlocked run: result is unpredictable (usually less than 2*increments).
+    - Locked run: result is always exactly 2*increments.
+
+    Note: the unlocked result varies by platform, OS scheduler, and GIL timing;
+    we do not assert any particular wrong value.
+    """
+    # --- Unlocked (racey) ---
+    counter_unlocked = [0]
+
+    def increment_unlocked():
+        for _ in range(increments):
+            counter_unlocked[0] += 1
+
+    t1 = threading.Thread(target=increment_unlocked)
+    t2 = threading.Thread(target=increment_unlocked)
+    t1.start(); t2.start()
+    t1.join(); t2.join()
+    unlocked_result = counter_unlocked[0]
+
+    # --- Locked (correct) ---
+    counter_locked = [0]
+    lock = threading.Lock()
+
+    def increment_locked():
+        for _ in range(increments):
+            with lock:
+                counter_locked[0] += 1
+
+    t3 = threading.Thread(target=increment_locked)
+    t4 = threading.Thread(target=increment_locked)
+    t3.start(); t4.start()
+    t3.join(); t4.join()
+    locked_result = counter_locked[0]
+    expected = 2 * increments
+
+    print("\n--- Race Condition Demo ---")
+    print(f"Each thread increments a shared counter {increments:,} times.")
+    print(f"Without lock: result = {unlocked_result:,}  (expected {expected:,}, race may cause losses)")
+    print(f"With lock:    result = {locked_result:,}  (correct: {'YES' if locked_result == expected else 'NO'})")
+
+
 def run_dining_philosophers(count: int = 5, duration: float = 5.0) -> None:
     raise NotImplementedError('Dining philosophers not implemented yet')
