@@ -69,6 +69,18 @@ class TestShell(unittest.TestCase):
         res = self.shell.dispatch("exit")
         self.assertEqual(res, "exit")
 
+    def test_bankers_and_request_commands(self):
+        captured = io.StringIO()
+        sys.stdout = captured
+        try:
+            self.shell.dispatch("bankers workloads/bankers.txt")
+            self.shell.dispatch("request 1 1 0 2")
+        finally:
+            sys.stdout = sys.__stdout__
+        output = captured.getvalue()
+        self.assertIn("SAFE sequence:", output)
+        self.assertIn("GRANTED", output)
+
 
 if __name__ == "__main__":
     unittest.main()
