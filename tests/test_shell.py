@@ -1,0 +1,74 @@
+"""
+Unit tests for MiniOS Shell REPL and command dispatcher (Member 1).
+"""
+import unittest
+import io
+import sys
+from minios.shell import Shell
+
+
+class TestShell(unittest.TestCase):
+    def setUp(self):
+        self.shell = Shell()
+
+    def test_unknown_command(self):
+        captured = io.StringIO()
+        sys.stdout = captured
+        try:
+            self.shell.dispatch("unknowncmd 123")
+        finally:
+            sys.stdout = sys.__stdout__
+        self.assertIn("ERR 3:", captured.getvalue())
+
+    def test_spawn_and_ps(self):
+        captured = io.StringIO()
+        sys.stdout = captured
+        try:
+            self.shell.dispatch("spawn P_A 0 10 1")
+            self.shell.dispatch("ps")
+        finally:
+            sys.stdout = sys.__stdout__
+        output = captured.getvalue()
+        self.assertIn("Spawned process PID=1", output)
+        self.assertIn("P_A", output)
+
+    def test_kill_process(self):
+        self.shell.dispatch("spawn P_A 0 10 1")
+        captured = io.StringIO()
+        sys.stdout = captured
+        try:
+            self.shell.dispatch("kill 1")
+            self.shell.dispatch("kill 99") # Unknown PID
+        finally:
+            sys.stdout = sys.__stdout__
+        output = captured.getvalue()
+        self.assertIn("Process PID=1 removed.", output)
+        self.assertIn("ERR 4: No process with PID=99", output)
+
+    def test_sched_without_processes(self):
+        captured = io.StringIO()
+        sys.stdout = captured
+        try:
+            self.shell.dispatch("sched fcfs")
+        finally:
+            sys.stdout = sys.__stdout__
+        self.assertIn("ERR 5:", captured.getvalue())
+
+    def test_reset(self):
+        self.shell.dispatch("spawn P_A 0 10 1")
+        self.shell.dispatch("reset")
+        captured = io.StringIO()
+        sys.stdout = captured
+        try:
+            self.shell.dispatch("ps")
+        finally:
+            sys.stdout = sys.__stdout__
+        self.assertIn("No processes loaded.", captured.getvalue())
+
+    def test_exit(self):
+        res = self.shell.dispatch("exit")
+        self.assertEqual(res, "exit")
+
+
+if __name__ == "__main__":
+    unittest.main()
