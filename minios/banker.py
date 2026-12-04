@@ -175,10 +175,59 @@ def parse_banker_file(path: str) -> BankerState:
     )
 
 
-def calculate_need(allocation, max_demand, num_processes, num_resources):
-    return []
-def safety_check(state):
-    return (True, [])
+def calculate_need(allocation, max_demand, num_processes, num_resources) -> list:
+    """
+    Compute Need matrix: Need[i][j] = Max[i][j] - Allocation[i][j].
+
+    Lecture concept: Need matrix in Banker's algorithm.
+    """
+    return [
+        [max_demand[i][j] - allocation[i][j] for j in range(num_resources)]
+        for i in range(num_processes)
+    ]
+
+
+# ──────────────────────────────────────────────
+# Safety algorithm
+# ──────────────────────────────────────────────
+
+def safety_check(state: BankerState) -> tuple:
+    """
+    Run the Banker's safety algorithm.
+
+    Lecture concept: Safety algorithm — finding a safe sequence (Lecture 10).
+
+    Returns (is_safe: bool, sequence: list[int]) where sequence contains
+    process PIDs in a valid safe execution order, or [] if unsafe.
+    """
+    # Work copy of available resources
+    work = list(state.available)
+    finish = [False] * state.num_processes
+    safe_sequence = []
+
+    # Iterate until no more progress possible
+    for _ in range(state.num_processes):
+        found = False
+        for i in range(state.num_processes):
+            if finish[i]:
+                continue
+            # Check if process i's need can be satisfied by work
+            if all(state.need[i][j] <= work[j] for j in range(state.num_resources)):
+                # Simulate process finishing: release its allocation
+                for j in range(state.num_resources):
+                    work[j] += state.allocation[i][j]
+                finish[i] = True
+                safe_sequence.append(state.pids[i])
+                found = True
+                # Restart scan from the beginning (index 0 on next outer iteration)
+                break
+        if not found:
+            break
+
+    is_safe = all(finish)
+    return is_safe, safe_sequence if is_safe else []
+
+
 def request_resources(state, pid, request):
     return 'GRANTED'
 def print_banker_state(state):
