@@ -22,6 +22,8 @@ from minios.pcb import (
 from minios.scheduler import run_scheduler, format_scheduler_result
 import minios.banker as _banker
 import minios.sync_lab as _sync
+import minios.memory as _mem
+import minios.probe as _probe
 
 
 HELP_TEXT = """
@@ -48,6 +50,20 @@ Banker's algorithm
   bankers <file>                   Load state file and show safety sequence
   request <pid> <r1> [r2 ...]      Request resources for a process
 
+Memory management
+  mem init <KB>                    Initialise memory pool
+  malloc <pid> <KB> <first|best|worst>  Allocate memory
+  free <pid>                       Free process memory
+  mem                              Show memory map
+
+Paging
+  pagesize <bytes>                 Set page size
+  pagetable <pid> <f0> [f1 ...]    Set page table for process
+  translate <pid> <logical>        Translate logical to physical address
+
+Linux probe
+  probe                            Run Linux kernel experiment
+
 Other
   help                             Show this help
   exit                             Exit MiniOS
@@ -62,6 +78,9 @@ class Shell:
         self._processes: list[Process] = []
         self._next_pid: int = 1          # auto-assigned PID for spawn
         self._banker_state = None        # loaded Banker state
+        self._mem_manager = _mem.MemoryManager()
+        self._page_size: int = 4096
+        self._page_tables: dict[int, list[int]] = {}
 
     # ── Public interface ─────────────────────────────────────────────────
 
@@ -106,6 +125,13 @@ class Shell:
             "sync":      self._cmd_sync,
             "bankers":   self._cmd_bankers,
             "request":   self._cmd_request,
+            "mem":       self._cmd_mem,
+            "malloc":    self._cmd_malloc,
+            "free":      self._cmd_free,
+            "pagesize":  self._cmd_pagesize,
+            "pagetable": self._cmd_pagetable,
+            "translate": self._cmd_translate,
+            "probe":     self._cmd_probe,
         }
 
         if cmd not in handlers:
@@ -131,6 +157,8 @@ class Shell:
         self._processes = []
         self._next_pid = 1
         self._banker_state = None
+        self._mem_manager = _mem.MemoryManager()
+        self._page_tables = {}
         print("State reset.")
 
     def _cmd_load(self, args):
@@ -270,3 +298,107 @@ class Shell:
             print(decision)
         except ValueError as exc:
             print(f"ERR 4: {exc}")
+
+    def _cmd_mem(self, args):
+        # Lecture 11: Memory management and fragmentation reporting.
+        if args and args[0].lower() == "init":
+            if len(args) != 2:
+                print("ERR 2: Usage: mem init <KB>")
+                return
+            try:
+                total_kb = int(args[1])
+            except ValueError:
+                print("ERR 2: size must be an integer KB value")
+                return
+            try:
+                self._mem_manager.initialize_memory(total_kb)
+                print(f"Memory initialised: {total_kb} KB")
+            except ValueError as exc:
+                print(f"ERR 2: {exc}")
+        else:
+            print(self._mem_manager.memory_map())
+
+    def _cmd_malloc(self, args):
+        # Lecture 11: Dynamic contiguous memory allocation (first, best, worst fit).
+        if len(args) != 3:
+            print("ERR 2: Usage: malloc <pid> <KB> <first|best|worst>")
+            return
+        try:
+            pid  = int(args[0])
+            size = int(args[1])
+            strategy = args[2].lower()
+        except ValueError:
+            print("ERR 2: pid and KB must be integers")
+            return
+        if strategy not in ("first", "best", "worst"):
+            print("ERR 2: strategy must be first, best, or worst")
+            return
+        try:
+            self._mem_manager.allocate(pid, size, strategy)
+            print(f"Allocated {size} KB for PID={pid} using {strategy}-fit")
+        except ValueError as exc:
+            print(f"ERR 4: {exc}")
+
+    def _cmd_free(self, args):
+        if len(args) != 1:
+            print("ERR 2: Usage: free <pid>")
+            return
+        try:
+            pid = int(args[0])
+        except ValueError:
+            print("ERR 2: pid must be an integer")
+            return
+        try:
+            self._mem_manager.free(pid)
+            print(f"Memory freed for PID={pid}")
+        except ValueError as exc:
+            print(f"ERR 4: {exc}")
+
+    def _cmd_pagesize(self, args):
+        if len(args) != 1:
+            print("ERR 2: Usage: pagesize <bytes>")
+            return
+        try:
+            self._page_size = int(args[0])
+            if self._page_size <= 0:
+                raise ValueError("page size must be positive")
+            self._mem_manager.set_page_size(self._page_size)
+            print(f"Page size set to {self._page_size} bytes")
+        except ValueError as exc:
+            print(f"ERR 2: {exc}")
+
+    def _cmd_pagetable(self, args):
+        if len(args) < 2:
+            print("ERR 2: Usage: pagetable <pid> <f0> [f1 ...]")
+            return
+        try:
+            pid = int(args[0])
+            frames = [int(f) for f in args[1:]]
+        except ValueError:
+            print("ERR 2: pid and frame numbers must be integers")
+            return
+        self._mem_manager.set_page_table(pid, frames)
+        self._page_tables[pid] = frames
+        print(f"Page table set for PID={pid}: frames={frames}")
+
+    def _cmd_translate(self, args):
+        if len(args) != 2:
+            print("ERR 2: Usage: translate <pid> <logical>")
+            return
+        try:
+            pid     = int(args[0])
+            logical = int(args[1])
+        except ValueError:
+            print("ERR 2: pid and logical address must be integers")
+            return
+        try:
+            result = self._mem_manager.translate(pid, logical)
+            print(result)
+        except ValueError as exc:
+            print(f"ERR 4: {exc}")
+
+    def _cmd_probe(self, args):
+        try:
+            _probe.run_probe()
+        except Exception as exc:
+            print(f"ERR 4: probe error: {exc}")

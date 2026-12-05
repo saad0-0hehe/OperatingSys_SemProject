@@ -81,6 +81,22 @@ class TestShell(unittest.TestCase):
         self.assertIn("SAFE sequence:", output)
         self.assertIn("GRANTED", output)
 
+    def test_mem_and_paging_commands(self):
+        captured = io.StringIO()
+        sys.stdout = captured
+        try:
+            self.shell.dispatch("mem init 100")
+            self.shell.dispatch("malloc 1 20 first")
+            self.shell.dispatch("mem")
+            self.shell.dispatch("pagesize 4096")
+            self.shell.dispatch("pagetable 1 5 2 7 1")
+            self.shell.dispatch("translate 1 9000")
+        finally:
+            sys.stdout = sys.__stdout__
+        output = captured.getvalue()
+        self.assertIn("Memory initialised: 100 KB", output)
+        self.assertIn("PAGE=2 OFFSET=808 FRAME=7 PHYSICAL=29480", output)
+
 
 if __name__ == "__main__":
     unittest.main()
