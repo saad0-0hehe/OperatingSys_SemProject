@@ -151,12 +151,60 @@ class MemoryManager:
         lines.append(f"\nTotal holes: {total_holes} KB  |  Largest hole: {largest_hole} KB")
         return "\n".join(lines)
 
+    # ── Paging ───────────────────────────────────────────────────────────
+
     def set_page_size(self, bytes_size: int) -> None:
-        pass
+        """Set the page size in bytes. Must be a positive integer."""
+        if bytes_size <= 0:
+            raise ValueError(f"Page size must be positive, got {bytes_size}")
+        self._page_size = bytes_size
+
     def set_page_table(self, pid: int, frames: list) -> None:
-        pass
+        """
+        Register a page table for a process.
+
+        frames[page_number] = frame_number.
+
+        Lecture concept: Page table setup (Lecture 12).
+        """
+        if any(f < 0 for f in frames):
+            raise ValueError("Frame numbers must be non-negative")
+        self._page_tables[pid] = list(frames)
+
     def translate(self, pid: int, logical_address: int) -> str:
-        raise NotImplementedError('translate not implemented yet')
+        """
+        Translate a logical address to a physical address using the page table.
+
+        Lecture concept: Address translation with paging (Lecture 12).
+
+        Formula:
+          page   = logical_address // page_size
+          offset = logical_address % page_size
+          frame  = page_table[page]
+          physical = frame * page_size + offset
+
+        Returns the exact format required:
+          PAGE=<p> OFFSET=<o> FRAME=<f> PHYSICAL=<addr>
+        """
+        if pid not in self._page_tables:
+            raise ValueError(f"No page table registered for PID {pid}")
+        if logical_address < 0:
+            raise ValueError(f"Logical address must be non-negative, got {logical_address}")
+
+        frames = self._page_tables[pid]
+        page   = logical_address // self._page_size
+        offset = logical_address  % self._page_size
+
+        if page >= len(frames):
+            raise ValueError(
+                f"Logical address {logical_address} is invalid: "
+                f"page {page} exceeds page table size {len(frames)}"
+            )
+
+        frame    = frames[page]
+        physical = frame * self._page_size + offset
+        return f"PAGE={page} OFFSET={offset} FRAME={frame} PHYSICAL={physical}"
+
 
 # ──────────────────────────────────────────────
 # Internal helper
